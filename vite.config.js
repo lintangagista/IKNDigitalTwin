@@ -10,10 +10,10 @@ export default defineConfig({
   plugins: [
     viteStaticCopy({
       targets: [
-        { src: `${cesiumSource}/ThirdParty`, dest: 'cesium', rename: { stripBase: true } },
-        { src: `${cesiumSource}/Workers`, dest: 'cesium', rename: { stripBase: true } },
-        { src: `${cesiumSource}/Assets`, dest: 'cesium', rename: { stripBase: true } },
-        { src: `${cesiumSource}/Widgets`, dest: 'cesium', rename: { stripBase: true } },
+        { src: `${cesiumSource}/ThirdParty`, dest: 'cesium', rename: { stripBase: 4 } },
+        { src: `${cesiumSource}/Workers`, dest: 'cesium', rename: { stripBase: 4 } },
+        { src: `${cesiumSource}/Assets`, dest: 'cesium', rename: { stripBase: 4 } },
+        { src: `${cesiumSource}/Widgets`, dest: 'cesium', rename: { stripBase: 4 } },
       ],
     }),
   ],
