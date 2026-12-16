@@ -8,7 +8,7 @@ import { fromUrl } from 'geotiff'
 Cesium.Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN
 
 // ===================================
-// KOTAK ERROR (tampil di layar, supaya mudah disalin)
+// KOTAK ERROR
 // ===================================
 ;(function setupErrorBox() {
   const box = document.createElement('div')
@@ -43,22 +43,36 @@ Cesium.Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN
 })()
 
 // ===================================
-// PENGATURAN (ubah di sini)
+// PENGATURAN
 // ===================================
 const GEOJSON_URL = '/data/bagunan_ikn2.geojson'
 const SOURCE_CRS = 'EPSG:32750'                   // UTM 50S
-const DSM_URL = '/data/DSM_05m.tif'               // permukaan + atap (meter)
-const DTM_URL = '/data/DTM_05m.tif'               // tanah (meter)
-const DEFAULT_HEIGHT = 20                         // meter, kalau data tidak punya tinggi
+const DSM_URL = '/data/DSM_05m.tif'               // permukaan + atap
+const DTM_URL = '/data/DTM_05m.tif'               // tanah
+const DEFAULT_HEIGHT = 20                         // tinggi default (m)
 const METER_PER_FLOOR = 3.5
 const IKN = { lat: -0.98, lon: 116.7, name: 'Ibu Kota Nusantara' }
 
-// Orthophoto = XYZ tiles lokal di public/ortho/digital twin/digital twin/{z}/{x}/{y}
+// model 3D masjid
+// edit: true = mode geser
+const MASJID = {
+  lon: 116.719789,
+  lat: -0.978454,
+  height: 0,
+  heading: 293,
+  scale: 1.30,
+  hideOldBuilding: true,
+  hideLon: 116.719789,
+  hideLat: -0.978454,
+  edit: false
+}
+
+// orthophoto, tiles lokal
 const ORTHO_BASE = '/ortho/digital%20twin/digital%20twin'
 const ORTHO_MIN_LEVEL = 12
 const ORTHO_MAX_LEVEL = 18
 
-// Kategori bangunan menurut tinggi (meter). Palet: mint ke soft pink ke magenta
+// kategori tinggi bangunan (m)
 const CATEGORIES = [
   { id: 'rendah',   label: 'Rendah',   range: 'di bawah 10 m',  max: 10,       color: '#8FE3C8' },
   { id: 'menengah', label: 'Menengah', range: '10 sampai 25 m', max: 25,       color: '#FFB3D1' },
@@ -70,7 +84,7 @@ const categoryOf = (h) => CATEGORIES.find((c) => h < c.max)
 
 const COLOR = {
   base: Cesium.Color.fromCssColorString('#FFB3D1'),      // soft pink
-  selected: Cesium.Color.fromCssColorString('#FFD84D'),  // kuning, sama dengan baris terpilih di daftar
+  selected: Cesium.Color.fromCssColorString('#FFD84D'),  // kuning
   edge: Cesium.Color.fromCssColorString('#FFF6F9')
 }
 
@@ -93,7 +107,7 @@ const viewer = new Cesium.Viewer('cesiumContainer', {
 const container = viewer.container
 
 // ===================================
-// KERANGKA DASHBOARD
+// DASHBOARD
 // ===================================
 container.insertAdjacentHTML('beforeend', `
 <aside class="dash" id="dash">
@@ -260,7 +274,7 @@ dash.querySelector('.tabs').addEventListener('click', (e) => {
   if (b) setTab(b.dataset.tab)
 })
 
-// ---- tutup / buka panel ----
+// ---- panel ----
 k('collapse').addEventListener('click', () => dash.classList.add('is-collapsed'))
 k('open').addEventListener('click', () => dash.classList.remove('is-collapsed'))
 
@@ -304,9 +318,9 @@ loadWeather()
 setInterval(loadWeather, 10 * 60 * 1000)
 
 // ===================================
-// DATA BANGUNAN: STATE
+// STATE BANGUNAN
 // ===================================
-let records = []        // { entity, d, cat, search, rankH, rankA }
+let records = []        // data bangunan
 let dataSource = null
 let hovered = null
 let selected = null     // entity
@@ -314,6 +328,10 @@ let selectedRec = null
 let colorMode = 'seragam'
 const filter = { q: '', cat: 'semua', sort: 'nomor' }
 let stats = { avg: 0 }
+
+// state masjid
+let masjidModelOn = false      // model menyala
+let masjidOldBuildings = []    // bangunan lama
 
 // ---- geometri ----
 const ringArea = (ring) => {
@@ -360,7 +378,7 @@ function repaintAll() {
 }
 
 // ===================================
-// DESKRIPSI OTOMATIS
+// DESKRIPSI
 // ===================================
 function describe(rec) {
   const d = rec.d
@@ -396,7 +414,7 @@ function describe(rec) {
 }
 
 // ===================================
-// RENDER: RINGKASAN
+// RINGKASAN
 // ===================================
 function renderSummary() {
   const n = records.length
@@ -461,7 +479,7 @@ function renderSummary() {
 }
 
 // ===================================
-// RENDER: DAFTAR BANGUNAN
+// DAFTAR BANGUNAN
 // ===================================
 function renderChips() {
   const wrap = k('chips')
@@ -548,7 +566,7 @@ k('csv').addEventListener('click', () => {
 })
 
 // ===================================
-// RENDER: DETAIL BANGUNAN
+// DETAIL BANGUNAN
 // ===================================
 const listPane = dash.querySelector('.pane--list')
 
@@ -638,10 +656,10 @@ k('back').addEventListener('click', () => selectRecord(null))
 k('dfly').addEventListener('click', () => { if (selectedRec) flyToRecord(selectedRec) })
 
 // ===================================
-// NAVIGASI KAMERA (zoom ke area / bangunan / orthophoto)
+// NAVIGASI KAMERA
 // ===================================
-let buildingSphere = null // bola pembatas seluruh bangunan
-let areaRect = null       // persegi area orthophoto (dari luas DSM)
+let buildingSphere = null // batas semua bangunan
+let areaRect = null       // area orthophoto
 
 function setNavEnabled(kind, on) {
   container.querySelectorAll(`[data-nav="${kind}"]`).forEach((b) => { b.disabled = !on })
@@ -672,7 +690,7 @@ container.addEventListener('click', (e) => {
 })
 
 // ===================================
-// TINGGI BANGUNAN DARI DSM - DTM
+// TINGGI DARI DSM - DTM
 // ===================================
 async function openRaster(url) {
   const tiff = await fromUrl(url, { headers: { 'Cache-Control': 'no-cache' } })
@@ -706,6 +724,15 @@ function pointInRing(x, y, ring) {
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
   }
   return inside
+}
+
+// titik di dalam poligon?
+function geometryContains(geometry, x, y) {
+  const polys =
+    geometry.type === 'Polygon' ? [geometry.coordinates]
+      : geometry.type === 'MultiPolygon' ? geometry.coordinates
+        : []
+  return polys.some((rings) => pointInRing(x, y, rings[0]))
 }
 
 async function valuesInside(r, outerRings) {
@@ -772,11 +799,17 @@ async function loadBuildings() {
     const geojson = await res.json()
     const rasters = await openRasters()
 
+    // titik masjid (UTM)
+    const [masjidX, masjidY] = proj4('EPSG:4326', SOURCE_CRS, [MASJID.hideLon, MASJID.hideLat])
+
     for (let i = 0; i < geojson.features.length; i++) {
       const f = geojson.features[i]
       f.properties = f.properties || {}
       f.properties.__area = polygonArea(f.geometry)
       f.properties.__index = i + 1
+      if (MASJID.hideOldBuilding && geometryContains(f.geometry, masjidX, masjidY)) {
+        f.properties.__masjid = true
+      }
       const calc = rasters ? await heightFromRasters(rasters, f.geometry) : null
       if (calc) {
         f.properties.__calc_height = calc.height
@@ -849,10 +882,22 @@ async function loadBuildings() {
       e.polygon.outline = true
       e.polygon.outlineColor = COLOR.edge
       paint(e)
+
+      if (raw.__masjid) masjidOldBuildings.push(e)
       return rec
     })
 
-    // peringkat tinggi dan luas
+    // sembunyikan bangunan lama masjid
+    syncMasjidBuilding()
+    if (MASJID.hideOldBuilding) {
+      console.log(
+        masjidOldBuildings.length
+          ? `Masjid: ${masjidOldBuildings.length} bangunan lama di titik masjid disembunyikan`
+          : 'Masjid: titik masjid tidak berada di dalam poligon bangunan mana pun, tidak ada yang disembunyikan'
+      )
+    }
+
+    // peringkat
     ;[...records].sort((a, b) => b.d.height - a.d.height).forEach((r, i) => { r.rankH = i + 1 })
     ;[...records].sort((a, b) => b.d.area - a.d.area).forEach((r, i) => { r.rankA = i + 1 })
 
@@ -860,7 +905,7 @@ async function loadBuildings() {
     renderChips()
     renderList()
 
-    // batas seluruh bangunan, dipakai tombol zoom
+    // batas bangunan untuk tombol zoom
     const pts = []
     entities.forEach((e) => {
       const h = e.polygon.hierarchy && e.polygon.hierarchy.getValue(Cesium.JulianDate.now())
@@ -882,7 +927,7 @@ async function loadBuildings() {
 }
 
 // ===================================
-// INTERAKSI PETA (hover dan klik)
+// HOVER DAN KLIK
 // ===================================
 const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
@@ -963,7 +1008,7 @@ function renderLegend() {
 }
 renderLegend()
 
-// ---- raster DTM / DSM (gradasi gelap hijau, mint, krem) ----
+// ---- raster DTM / DSM ----
 const RAMP = [[16, 40, 34], [143, 227, 200], [255, 246, 249]]
 
 function rampColor(t) {
@@ -1053,7 +1098,7 @@ addRasterToggle('DTM (tanah)', DTM_URL)
 addRasterToggle('DSM (permukaan)', DSM_URL)
 
 // ===================================
-// ORTHOPHOTO (XYZ tiles lokal)
+// ORTHOPHOTO
 // ===================================
 async function probeTile(scheme, rectangle) {
   const exts = ['png', 'jpg', 'jpeg', 'webp']
@@ -1070,7 +1115,7 @@ async function probeTile(scheme, rectangle) {
           const res = await fetch(url, { cache: 'no-store' })
           const type = res.headers.get('content-type') || ''
           if (res.ok && type.startsWith('image/')) return { ext, url, tms }
-        } catch (_) { /* coba berikutnya */ }
+        } catch (_) { /* lanjut */ }
       }
     }
     return null
@@ -1141,5 +1186,107 @@ async function loadOrtho() {
   }
 }
 
+// ===================================
+// MODEL 3D MASJID
+// ===================================
+// bangunan lama disembunyikan selama model menyala
+function syncMasjidBuilding() {
+  masjidOldBuildings.forEach((e) => { e.show = !masjidModelOn })
+}
+
+function addMasjidModel() {
+  if (!MASJID.lon && !MASJID.lat) return   // lewati kalau kosong
+
+  const position = Cesium.Cartesian3.fromDegrees(MASJID.lon, MASJID.lat, MASJID.height)
+  const masjid = viewer.entities.add({
+    name: 'Masjid Negara IKN (model 3D)',
+    position,
+    orientation: Cesium.Transforms.headingPitchRollQuaternion(
+      position,
+      new Cesium.HeadingPitchRoll(Cesium.Math.toRadians(MASJID.heading), 0, 0)
+    ),
+    model: { uri: '/models/masjid_ikn_v3.glb', scale: MASJID.scale }
+  })
+  masjidModelOn = true
+
+  addLayerToggle('Model Masjid IKN', (on) => {
+    masjid.show = on
+    masjidModelOn = on
+    syncMasjidBuilding()
+  })
+
+  if (MASJID.edit) enableMasjidEditor(masjid)
+}
+
+// ---- MODE GESER ----
+// panah geser, Q/E putar, Z/X skala, R/F tinggi, G terbang. Shift besar, Alt halus
+function enableMasjidEditor(masjid) {
+  const box = el('div')
+  box.style.cssText =
+    'position:fixed;left:12px;bottom:12px;z-index:9999;max-width:min(560px,92vw);padding:10px 12px;' +
+    'border-radius:10px;background:rgba(20,20,28,.88);color:#fff;border:1px solid #ffb3d1;' +
+    'font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;user-select:text;'
+  document.body.appendChild(box)
+
+  const render = () => {
+    box.textContent =
+      'MODE GESER MASJID (salin baris ini ke main.js kalau sudah pas)\n' +
+      `lon: ${MASJID.lon.toFixed(6)}, lat: ${MASJID.lat.toFixed(6)}, height: ${MASJID.height}, ` +
+      `heading: ${Math.round(MASJID.heading) % 360}, scale: ${MASJID.scale.toFixed(2)}\n` +
+      'Panah geser | Q/E putar | Z/X kecil/besar | R/F naik/turun | G terbang ke masjid\n' +
+      'Shift = besar, Alt = halus'
+  }
+
+  const apply = () => {
+    const pos = Cesium.Cartesian3.fromDegrees(MASJID.lon, MASJID.lat, MASJID.height)
+    masjid.position = pos
+    masjid.orientation = Cesium.Transforms.headingPitchRollQuaternion(
+      pos,
+      new Cesium.HeadingPitchRoll(Cesium.Math.toRadians(MASJID.heading), 0, 0)
+    )
+    masjid.model.scale = MASJID.scale
+    render()
+  }
+
+  const flyHere = () => {
+    const center = Cesium.Cartesian3.fromDegrees(MASJID.lon, MASJID.lat, 0)
+    viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(center, 120), {
+      duration: 1.5,
+      offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-75), 450)
+    })
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || ''
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+
+    const step = e.shiftKey ? 10 : e.altKey ? 0.5 : 2          // meter
+    const turn = e.shiftKey ? 10 : e.altKey ? 0.5 : 2          // derajat
+    const grow = e.shiftKey ? 1.2 : e.altKey ? 1.01 : 1.05     // pengali skala
+    const mLat = step / 110574
+    const mLon = step / (111320 * Math.cos(Cesium.Math.toRadians(MASJID.lat)))
+
+    switch (e.key.toLowerCase()) {
+      case 'arrowup': MASJID.lat += mLat; break
+      case 'arrowdown': MASJID.lat -= mLat; break
+      case 'arrowright': MASJID.lon += mLon; break
+      case 'arrowleft': MASJID.lon -= mLon; break
+      case 'q': MASJID.heading = (MASJID.heading - turn + 360) % 360; break
+      case 'e': MASJID.heading = (MASJID.heading + turn) % 360; break
+      case 'z': MASJID.scale /= grow; break
+      case 'x': MASJID.scale *= grow; break
+      case 'r': MASJID.height += step; break
+      case 'f': MASJID.height -= step; break
+      case 'g': flyHere(); return
+      default: return
+    }
+    e.preventDefault()
+    apply()
+  })
+
+  render()
+}
+
+addMasjidModel()
 loadOrtho()
 loadBuildings()
