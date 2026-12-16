@@ -59,7 +59,7 @@ const MASJID = {
   lon: 116.719789,
   lat: -0.978454,
   height: 0,
-  heading: 253,
+  heading: 293,
   scale: 1.30,
   hideOldBuilding: true,
   hideLon: 116.719789,   // titik bangunan lama
