@@ -54,17 +54,43 @@ const METER_PER_FLOOR = 3.5
 const IKN = { lat: -0.98, lon: 116.7, name: 'Ibu Kota Nusantara' }
 
 // model 3D masjid
-// edit: true = mode geser
+// edit: true = mode geser, ubah ke false kalau sudah pas
 const MASJID = {
   lon: 116.719789,
   lat: -0.978454,
   height: 0,
-  heading: 293,
+  heading: 253,
   scale: 1.30,
   hideOldBuilding: true,
-  hideLon: 116.719789,
+  hideLon: 116.719789,   // titik bangunan lama
   hideLat: -0.978454,
   edit: false
+}
+
+// info Masjid Negara (bangunan ke-21)
+const MASJID_INFO = {
+  name: 'Masjid Negara Ibu Kota Nusantara',
+  type: 'Masjid negara',
+  height: 99,       // tinggi menara (m)
+  area: 32125,      // luas lahan (m2)
+  floors: 4,
+  source: 'Data resmi',
+  props: {
+    'Arsitek': 'Nyoman Nuarta',
+    'Lokasi': 'Kawasan Inti Pusat Pemerintahan (KIPP), Penajam Paser Utara, Kalimantan Timur',
+    'Peletakan batu pertama': '17 Januari 2024',
+    'Kapasitas tahap I': 'sekitar 29.000 jemaah',
+    'Kapasitas rencana': 'sekitar 60.000 jemaah',
+    'Luas bangunan': 'sekitar 76.647 m²',
+    'Lantai': '4 lantai + 2 mezanin',
+    'Tinggi menara': '99 m'
+  },
+  paras: [
+    'Masjid Negara Ibu Kota Nusantara berada di Kawasan Inti Pusat Pemerintahan (KIPP) IKN, Kabupaten Penajam Paser Utara, Kalimantan Timur. Bangunannya dirancang oleh Nyoman Nuarta dengan bentuk yang terinspirasi dari lekuk serban dan didominasi warna putih.',
+    'Peletakan batu pertama dilakukan pada 17 Januari 2024. Tahap pertama berkapasitas sekitar 29.000 jemaah, dan setelah semua tahap selesai ditargetkan sekitar 60.000 jemaah. Bangunan utamanya empat lantai dengan dua lantai mezanin di atas lahan 32.125 m², dengan total luas bangunan sekitar 76.647 m² menurut data Setneg akhir 2025. Angka luas dan kapasitas bisa berbeda antar sumber.',
+    'Menaranya (minaret) setinggi 99 m, melambangkan 99 Asmaul Husna. Di peta ini, tinggi 99 m adalah tinggi menara, bukan tinggi bangunan utama.',
+    'Model 3D di peta ini model ilustrasi yang diletakkan di atas footprint masjid pada orthophoto, jadi bentuknya bisa berbeda dari bangunan sebenarnya.'
+  ]
 }
 
 // orthophoto, tiles lokal
@@ -332,6 +358,7 @@ let stats = { avg: 0 }
 // state masjid
 let masjidModelOn = false      // model menyala
 let masjidOldBuildings = []    // bangunan lama
+let masjidEntity = null        // entity model 3D
 
 // ---- geometri ----
 const ringArea = (ring) => {
@@ -366,6 +393,12 @@ function baseColor(entity) {
 }
 
 function paint(entity) {
+  // model 3D: tandai dengan garis tepi
+  if (!entity.polygon) {
+    entity.model.silhouetteColor = COLOR.selected
+    entity.model.silhouetteSize = entity === selected ? 3 : entity === hovered ? 1.5 : 0
+    return
+  }
   const base = baseColor(entity)
   entity.polygon.material =
     entity === selected ? COLOR.selected
@@ -382,7 +415,8 @@ function repaintAll() {
 // ===================================
 function describe(rec) {
   const d = rec.d
-  const floors = Math.max(1, Math.round(d.height / METER_PER_FLOOR))
+  if (d.paras) return d.paras
+  const floors = d.floors ?? Math.max(1, Math.round(d.height / METER_PER_FLOOR))
   const n = records.length
   const paras = []
 
@@ -551,7 +585,7 @@ k('csv').addEventListener('click', () => {
   const rows = records.map((r) => [
     r.d.index, r.d.name, r.cat.label,
     r.d.height.toFixed(2),
-    Math.max(1, Math.round(r.d.height / METER_PER_FLOOR)),
+    r.d.floors ?? Math.max(1, Math.round(r.d.height / METER_PER_FLOOR)),
     r.d.area.toFixed(1),
     r.d.ground !== undefined ? r.d.ground.toFixed(2) : '',
     r.d.source
@@ -593,7 +627,7 @@ function renderDetail(rec) {
     kv.appendChild(div)
   }
   add('Tinggi', `${fmt(d.height, 1)} m`)
-  add('Perkiraan lantai', `${Math.max(1, Math.round(d.height / METER_PER_FLOOR))}`)
+  add('Perkiraan lantai', `${d.floors ?? Math.max(1, Math.round(d.height / METER_PER_FLOOR))}`)
   add('Luas tapak', `${fmt(d.area)} m²`)
   if (d.ground !== undefined) add('Elevasi tanah', `${fmt(d.ground, 1)} m`)
   add('Peringkat tinggi', `${fmt(rec.rankH)} dari ${fmt(records.length)}`)
@@ -624,6 +658,7 @@ function renderDetail(rec) {
 // PILIH BANGUNAN
 // ===================================
 function flyToRecord(rec) {
+  if (!rec.entity.polygon) { flyToMasjid(); return }
   viewer.flyTo(rec.entity, {
     duration: 1.2,
     offset: new Cesium.HeadingPitchRange(
@@ -896,6 +931,9 @@ async function loadBuildings() {
           : 'Masjid: titik masjid tidak berada di dalam poligon bangunan mana pun, tidak ada yang disembunyikan'
       )
     }
+
+    // masjid jadi bangunan ke-21
+    addMasjidRecord()
 
     // peringkat
     ;[...records].sort((a, b) => b.d.height - a.d.height).forEach((r, i) => { r.rankH = i + 1 })
@@ -1194,6 +1232,43 @@ function syncMasjidBuilding() {
   masjidOldBuildings.forEach((e) => { e.show = !masjidModelOn })
 }
 
+// masjid sebagai satu baris data, sama seperti bangunan lain
+function addMasjidRecord() {
+  if (!masjidEntity) return
+  const info = MASJID_INFO
+  const d = {
+    index: records.length + 1,
+    name: info.name,
+    type: info.type,
+    note: '',
+    height: info.height,
+    floors: info.floors,
+    source: info.source,
+    ground: undefined,
+    area: info.area,
+    props: info.props,
+    paras: info.paras
+  }
+  const rec = {
+    entity: masjidEntity,
+    d,
+    cat: categoryOf(d.height),
+    search: `${d.name} ${d.index} ${d.type} ${Object.values(info.props).join(' ')}`.toLowerCase(),
+    rankH: 0,
+    rankA: 0
+  }
+  masjidEntity.__rec = rec
+  records.push(rec)
+}
+
+function flyToMasjid() {
+  const center = Cesium.Cartesian3.fromDegrees(MASJID.lon, MASJID.lat, 0)
+  viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(center, 120), {
+    duration: 1.2,
+    offset: new Cesium.HeadingPitchRange(viewer.camera.heading, Cesium.Math.toRadians(-35), 450)
+  })
+}
+
 function addMasjidModel() {
   if (!MASJID.lon && !MASJID.lat) return   // lewati kalau kosong
 
@@ -1208,6 +1283,7 @@ function addMasjidModel() {
     model: { uri: '/models/masjid_ikn_v3.glb', scale: MASJID.scale }
   })
   masjidModelOn = true
+  masjidEntity = masjid
 
   addLayerToggle('Model Masjid IKN', (on) => {
     masjid.show = on
